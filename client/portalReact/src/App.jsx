@@ -9,6 +9,7 @@ import AppointmentViewDoctor from './pages/AppointmentViewDoctor';
 import AppointmentViewAdmin from './pages/AppointmentViewAdmin';
 import UserManagementViewAdmin from './pages/UserManagementViewAdmin';
 import Settings from './pages/Settings';
+import Messages from './pages/Messages';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -111,6 +112,17 @@ function AppRoutes() {
         element={
           <ProtectedRoute allowedRoles={['patient', 'doctor', 'admin']}>
             <Settings />
+          </ProtectedRoute>
+        } 
+      />
+
+
+      {/* Messages Route - Available to all authenticated users, same component, role comes from AuthContext */}
+      <Route 
+        path="/messages" 
+        element={
+          <ProtectedRoute allowedRoles={['patient', 'doctor', 'admin']}>
+            <Messages />
           </ProtectedRoute>
         } 
       />
