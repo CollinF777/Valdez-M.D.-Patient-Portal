@@ -1,5 +1,5 @@
 const express = require("express");
-const { createMessage, getMessages, getThread, markThreadRead, deleteMessage } = require("../controllers/messageController");
+const { createMessage, getMessages, getContacts, getThread, markThreadRead, deleteMessage } = require("../controllers/messageController");
 const tokenValidator = require("../middleware/tokenValidator");
 
 const router = express.Router();
@@ -8,6 +8,8 @@ const router = express.Router();
 router.post("/", tokenValidator, createMessage);
 // Get messages
 router.get("/", tokenValidator, getMessages);
+// Get people the user can message
+router.get("/contacts", tokenValidator, getContacts);
 // Get thread
 router.get("/thread/:otherUserId", tokenValidator, getThread);
 // Mark thread as read
