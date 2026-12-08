@@ -18,6 +18,7 @@ function Sidebar({ role }) {
           <>
             <Link className="nav-item" to="/patient/dashboard"><img src="/Images/house-heart.png"/> Dashboard</Link>
             <Link className="nav-item" to="/patient/appointments"><img src="/Images/clipboard.png"/> Appointments</Link>
+            <Link className="nav-item" to="/messages"><img src="/Images/message-square.png"/> Messages</Link>
             <Link className="nav-item" to="/settings"><img src="/Images/settings.png"/> Settings</Link>
 
         <a
@@ -37,6 +38,7 @@ function Sidebar({ role }) {
           <>
             <Link className="nav-item" to="/doctor/dashboard"><img src="/Images/house-heart.png"/> Dashboard</Link>
             <Link className="nav-item" to="/doctor/appointments"><img src="/Images/clipboard.png"/> Appointments</Link>
+            <Link className="nav-item" to="/messages"><img src="/Images/message-square.png"/> Messages</Link>
             <Link className="nav-item" to="/settings"><img src="/Images/settings.png"/> Settings</Link>
 
         <a
@@ -57,6 +59,7 @@ function Sidebar({ role }) {
             <Link className="nav-item" to="/admin/dashboard"><img src="/Images/house-heart.png"/> Dashboard</Link>
             <Link className="nav-item" to="/admin/appointments"><img src="/Images/clipboard.png"/> Appointments</Link>
             <Link className="nav-item" to="/admin/users"><img src="/Images/user-pen.png"/> User Management</Link>
+            <Link className="nav-item" to="/messages"><img src="/Images/message-square.png"/> Messages</Link>
             <Link className="nav-item" to="/settings"><img src="/Images/settings.png"/> Settings</Link>
 
         <a
