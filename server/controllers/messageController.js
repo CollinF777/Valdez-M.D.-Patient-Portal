@@ -76,7 +76,7 @@ module.exports.getMessages = async (req, res) => {
 
         // all non hidden messages for the current user
         const messages = await Message.find({
-            $or: [{ sendId: me }, { recipientId: me }],
+            $or: [{ senderId: me }, { recipientId: me }],
             deletedFor: { $ne: me }
         }).sort({ date: -1 });
 
@@ -85,7 +85,7 @@ module.exports.getMessages = async (req, res) => {
         for (const msg of messages) {
             if (threads.has(msg.conversationKey)) continue;
 
-            const otherId = msg.sendId === me ? msg.recipientId : msg.sendId;
+            const otherId = msg.senderId === me ? msg.recipientId : msg.senderId;
             threads.set(msg.conversationKey, {
                 conversationKey: msg.conversationKey,
                 otherUserId: otherId,
@@ -128,7 +128,7 @@ module.exports.getMessages = async (req, res) => {
 module.exports.getThread = async (req, res) => {
     try {
         const me = req.user.id;
-        const otherId = parseInt(req.params.otherUserId);
+        const otherId = parsePositiveInt(req.params.otherUserId);
 
         if (!otherId) {
             return res.status(400).json({ error: "Invalid user ID" });
@@ -139,7 +139,7 @@ module.exports.getThread = async (req, res) => {
         const messages = await Message.find({
             conversationKey: key,
             deletedFor: { $ne: me } // dont show deleted messages
-        }).sort({ date: -1 });
+        }).sort({ date: 1 });
 
         return res.status(200).json(messages);
     } catch(err) {
@@ -148,11 +148,30 @@ module.exports.getThread = async (req, res) => {
     }
 }
 
+// returns who the current user is allowed to start a conversation with
+module.exports.getContacts = async (req, res) => {
+    try {
+        const me = req.user.id;
+        const users = await User.find({ id: { $ne: me } }, "id firstName lastName role");
+        const contacts = users
+            .filter((u) => canMessage(req.user.role, u.role))
+            .map((u) => ({
+                id: u.id,
+                name: `${u.firstName || ""} ${u.lastName || ""}`.trim() || u.username || "Unknown user",
+                role: u.role
+            }));
+        return res.status(200).json(contacts);
+    } catch (err) {
+        console.error(err);
+        return res.status(500).json({ error: "Failed to retrieve contacts" });
+    }
+};
+
 // when a user opens a thread is should be marked as read
 module.exports.markThreadRead = async (req, res) => {
     try {
         const me = req.user.id;
-        const otherId = parseInt(req.params.otherUserId);
+        const otherId = parsePositiveInt(req.params.otherUserId);
         if (!otherId) {
             return res.status(400).json({ error: "Invalid user ID" });
         }
