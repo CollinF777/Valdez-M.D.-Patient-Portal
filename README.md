@@ -1,5 +1,7 @@
 # Valdez Medical Portal
 
+<img width="1511" height="852" alt="image" src="https://github.com/user-attachments/assets/52fabb7f-e02d-4b4a-91c5-c3c9c2dfa51e" />
+
 A comprehensive medical portal web application built with React and Node.js that enables patients, doctors, and admins to manage appointments and user accounts.
 
 ## Features
@@ -304,8 +306,3 @@ npm install
 ## Support
 
 For issues or questions, please refer to the project repository or contact Collin Fair (CollinF777).
-
----
-
-**Last Updated:** December 2025  
-**Version:** 1.0.0
