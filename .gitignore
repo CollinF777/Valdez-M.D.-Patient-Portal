@@ -4,3 +4,9 @@ node_modules/*
 makeData/*
 */node_modules
 dataTest/*
+server/uploads/*
+ml/data/*
+ml/weights/*
+ml/.venv/
+__pycache__/
+.pytest_cache/
