@@ -4,8 +4,7 @@ I like to comment a lot if its my first time doing something
 So this code is like majority comments
 although I doubt anyone besides me will read this
 or do I got motion like that??????
-'''
-'''
+
 This code is a U-Net model with a pretrained ResNet encoder which means its a neural network that combines two architectures
 1. U-Net: a neural network architecture that is designed for image segmentation. It identifies
    which pixels in a given image belong to a specific object, like a colon polyp
@@ -100,7 +99,7 @@ class UpBlock(nn.Module):
         bilinear is the method used to estimate the new pixel values
         aling_corners=False is just a setting for how interpolation is aligning the pixel coordinates
         '''
-        x = F.interpolate(x, skip=skip.shape[-2:], mode="bilinear", align_corners=False)
+        x = F.interpolate(x, size=skip.shape[-2:], mode="bilinear", align_corners=False)
         '''
         This is combining our decoder features (x) with our encoder features (skip) along the channel dimension 
         the channel dimension is the dimension that represents the different feature maps that a neural network has learned

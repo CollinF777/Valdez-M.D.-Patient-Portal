@@ -133,7 +133,7 @@ def write_split_files(root: str | Path, name: str, out_dir: str | Path, seed: in
     pairs = find_pairs(root, name)
     # ** just unpacks the dictonary contents in order to make our new dict 
     cfg = {**DEFAULT_CONFIG, **DATASET_CONFIG.get(name, {})}
-    splits = make_splits(len(pairs), cfg["split"], seed, cfg.get("bloxk_size", 20))
+    splits = make_splits(len(pairs), cfg["split"], seed, cfg.get("block_size", 20))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     paths = {}
@@ -171,7 +171,7 @@ class PolypDataset(Dataset):
         size = [self.img_size, self.img_size]
         if self.augment:
             # this randomly determines which rectangular portion of the image to crop. i is the top, j is the left, h and w is height and width
-            i, j, h, w = T.RandomResizedCrop.get_params(image, scale=(0.7, 1.0), ratio=(0.95, 1.18))
+            i, j, h, w = T.RandomResizedCrop.get_params(image, scale=(0.7, 1.0), ratio=(0.85, 1.18))
             image = TF.resized_crop(image, i, j, h, w, size, interpolation=T.InterpolationMode.BILINEAR)
             mask = TF.resized_crop(mask, i, j, h, w, size, interpolation=T.InterpolationMode.NEAREST)
             if random.random() < 0.5:
