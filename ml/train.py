@@ -49,7 +49,7 @@ def pick_device(name: str) -> torch.device:
     if torch.cuda.is_available():
         return torch.device("cuda")
     # apple gpu
-    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available:
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
         return torch.device("mps")
     return torch.device("cpu")
 
@@ -58,7 +58,7 @@ def set_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
-    torch.cude.manual_seed_all(seed)
+    torch.cuda.manual_seed_all(seed)
 
 # runs through the entire training dataset once with the model 
 def train_one_epoch(model, loader, optimizer, device) -> float:
@@ -109,7 +109,7 @@ def main(argv=None) -> dict:
     set_seed(args.seed)
     device = pick_device(args.device)
 
-    run_name = args.run_name or f"unet={args.encoder}-{'+'.join(args.train_on)}-seed{args.seed}"
+    run_name = args.run_name or f"unet-{args.encoder}-{'+'.join(args.train_on)}-seed{args.seed}"
     run_dir = Path(args.out_root) / run_name
     run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -141,7 +141,7 @@ def main(argv=None) -> dict:
     best_dice, best_epoch = -1.0, 0
     with open(log_path, "w", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(["epoch", "train_loss", "val_loss", "val_dice", "val_iou", "lr", "encoder_forzen", "secpmds"])
+        writer.writerow(["epoch", "train_loss", "val_loss", "val_dice", "val_iou", "lr", "encoder_frozen", "seconds"])
 
         for epoch in range(1, args.epochs + 1):
             start = time.time()

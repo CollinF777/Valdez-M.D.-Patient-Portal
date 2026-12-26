@@ -56,7 +56,7 @@ class GradCAM:
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         self.model.eval()
         # guarnatees a graph even if the encoder is frozen
-        x = x.detach().clone().requires_grad(True)
+        x = x.detach().clone().requires_grad_(True)
         with torch.enable_grad():
             return self.model(x)
 
