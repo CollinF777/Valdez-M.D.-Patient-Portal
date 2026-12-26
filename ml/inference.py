@@ -101,7 +101,7 @@ class Predictor:
         with GradCAM(self.model) as cam:
             logits = cam.forward(x)
             # converts logits into probabilites 
-            probs_small = torch.sigmoid(logits.detatch() / self.temperature)
+            probs_small = torch.sigmoid(logits.detach() / self.temperature)
             # resizes predictions to the original image dimensions 
             probs = F.interpolate(probs_small, size=(h, w), mode="bilinear", align_corners=False)[0, 0]
 
@@ -120,7 +120,7 @@ class Predictor:
             "max_prob": round(probs.max().item(), 4),
             "area_fraction": round(area_frac, 5),
             "temperature": self.temperature,
-            "processing_ms": round((time.perf() - start) * 1000),
+            "processing_ms": round((time.perf_counter() - start) * 1000),
         }
         return Prediction(detected=detected, confidence=confidence, mask=mask.cpu().numpy(), probs=probs.cpu().numpy().astype(np.float32), heatmap=heat, details=details)
 

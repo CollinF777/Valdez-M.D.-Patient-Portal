@@ -202,7 +202,7 @@ class ResNetUNet(nn.Module):
     calling model(image) would also automatically run this method
     This isnt training the model by itself tho, its just performing the forward pass and producing predictions
     '''
-    def forward(self, x: torch.Tesnor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
         # h and w stores the original img height and width which we need later to restore it after the encoder reduces the resolution
         h, w = x.shape[-2:]
         '''
