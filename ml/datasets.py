@@ -99,6 +99,29 @@ def find_pairs(root: str | Path, name: str) -> list[tuple[Path, Path]]:
         raise FileNotFoundError(f"No images found in {image_dir}")
     return pairs
 
+# function for images with no polyp (so no masks), used to measure false alarms
+def find_images_only(root: str | Path, name: str) -> list[tuple[Path, None]]:
+    base = Path(root) / name
+    if not base.is_dir():
+        raise FileNotFoundError(f"Dataset folder not found: {base}")
+    image_dir = _find_subdir(base, IMAGE_DIR_NAMES)
+    if image_dir is None:
+        raise FileNotFoundError(f"{base} needs an images folder (one of {IMAGE_DIR_NAMES})")
+    images = sorted((p for p in image_dir.iterdir() if p.suffix.lower() in IMAGE_EXTS), key=natural_key)
+    if not images:
+        raise FileNotFoundError(f"No images found in {image_dir}")
+    return [(img, None) for img in images]
+
+# originial res RGB image and boolean mask which are all false if theres no mask 
+def load_pair(image_path: Path, mask_path: Path | None) -> tuple[Image.Image, np.ndarray]:
+    image = Image.open(image_path).convert("RGB")
+    if mask_path is None:
+        return image, np.zeros((image.height, image.width), dtype=bool)
+    mask = Image.open(mask_path).convert("L")
+    if mask.size != image.size:
+        mask = mask.resize(image.size, Image.NEAREST)
+    return image, np.array(mask) > 127
+
 # divides dataset into train, val, test. n is num of imgs, kind is how its divided (random or blocks), seed for reproducable splits, block_size is how many imgs are grouped together with blocks, fractions is percent in train, val, split
 def make_splits(n: int, kind: str = "random", seed:  int = 42, block_size: int = 20, fractions: tuple[float, float, float] = SPLIT_FRACTIONS) -> dict[str, list[int]]:
     rng = random.Random(seed)
@@ -146,12 +169,13 @@ def write_split_files(root: str | Path, name: str, out_dir: str | Path, seed: in
 # the class we use for loading our dataset and turns the images into data our model can learn from 
 class PolypDataset(Dataset):
     # sets up dataset and decides which images to use
-    def __init__(self, root: str | Path, name: str, split: str = "train", img_size: int = 352, augment: bool = False, seed: int = 42, limit: int | None = None):
+    def __init__(self, root: str | Path, name: str, split: str = "train", img_size: int = 352, augment: bool = False, seed: int = 42, limit: int | None = None, negatives: bool = False):
         if split not in (*SPLIT_NAMES, "all"):
             raise ValueError(f"split must be one of train, val, test, all (got {split!r})")
         self.name, self.split, self.img_size, self.augment = name, split, img_size, augment
 
-        pairs = find_pairs(root, name)
+        pairs = find_images_only(root, name) if negatives else find_pairs(root, name)
+        self.negatives = negatives
         # if split is al that just means load every image-mask pair without seperating them into train, test, val groups
         if split != "all":
             cfg = {**DEFAULT_CONFIG, **DATASET_CONFIG.get(name, {})}
@@ -191,10 +215,13 @@ class PolypDataset(Dataset):
     def __getitem__(self, i: int) -> dict:
         image_path, mask_path = self.pairs[i]
         image = Image.open(image_path).convert("RGB")
-        # L is grayscale
-        mask = Image.open(mask_path).convert("L")
-        if mask.size != image.size:
-            mask = mask.resize(image.size, Image.NEAREST)
+        if mask_path is None:
+            mask = Image.new("L", image.size, 0)
+        else: 
+            # L is grayscale
+            mask = Image.open(mask_path).convert("L")
+            if mask.size != image.size:
+                mask = mask.resize(image.size, Image.NEAREST)
         
         image, mask = self._transform(image, mask)
 
