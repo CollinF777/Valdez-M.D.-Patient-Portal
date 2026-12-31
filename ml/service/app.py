@@ -115,6 +115,10 @@ def create_app_from_env() -> FastAPI:
     extra = {}
     if os.environ.get("MIN_POLYP_AREA_FRAC"):
         extra["min_area_frac"] = float(os.environ["MIN_POLYP_AREA_FRAC"])
+    if os.environ.get("CAM_LAYER"):
+        extra["cam_layer"] = os.environ["CAM_LAYER"]
+    if os.environ.get("HEATMAP_METHOD"):
+        extra["heatmap_method"] = os.environ["HEATMAP_METHOD"]
 
     model_path = os.environ.get("MODEL_PATH")
     if model_path:
