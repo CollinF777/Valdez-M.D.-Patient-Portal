@@ -10,6 +10,15 @@ from __future__ import annotations
 import torch
 import torch.nn.functional as F
 
+'''
+U-Net skip connections let the output bypass the deepest layers, so Grad-CAM taken there i.e. layer4 comes out blank or meaningless.
+The default is up1 which is the last decoded block (half resolution) since that layer feeds yje output directly.
+Since its so close to the output, the heatmaps resembles the models own mask, so high overlap with the polyp mostly just restates the 
+segmentation quality 
+The deletion / insertion and weight-randomization checks in explain_eval.py are the informative layers 
+'''
+DEFAULT_CAM_LAYER = "up1"
+
 # our main GradCAM class that we can reuse later on, this isnt the visual tho, just the numerical map
 class GradCAM:
     '''
@@ -23,12 +32,11 @@ class GradCAM:
     self._act - will store the activations produced by the selected layer. activations are feature values produced by the neural network
         for ours, its the feature map produced by the final ResNet encoded stage aka layer4
     '''
-    def __init__(self, model: torch.nn.Module, layer_name: str = "layer4"):
+    def __init__(self, model: torch.nn.Module, layer_name: str = DEFAULT_CAM_LAYER):
         self.model = model
         self.layer = getattr(model, layer_name)
         self._handle = None
         self._acts = None
-
 
     # automatic function that runs when you start with a with statement. Its job is just to attach the forward hook so we can capture the models activations
     def __enter__(self):
@@ -96,3 +104,52 @@ class GradCAM:
         cam = cam - cam.min()
         peak = cam.max()
         return cam / peak if peak > 0 else torch.zeros_like(cam)
+
+'''
+Calculates how much each pixel in the original img contributes to the models segmentation prediction
+x is our input image tensor
+region is the optional area of the output to explain
+steps is the number of points sampled along the path from baseline to input
+chunk is the number of those points processed together
+'''
+def ig_attribution(model: torch.nn.Module, x: torch.Tensor, region: torch.Tensor | None = None, steps: int = 16, chunk: int = 4) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    model.eval()
+    with torch.no_grad():
+        logits = model(x)
+    if region is None:
+        region = logits > 0
+    region = region.to(x.dtype)
+    if region.sum() == 0:
+        region = torch.ones_like(region)
+
+    # the baseline image is one with all pixel values set to 0, the algo will gradually move from this baseline to the actual input img
+    baseline = torch.zeros_like(x)
+    # generates a sequence of evenly spaced values from 1/steps through 1.0
+    alphas = torch.arrange(1, steps + 1, dtype=x.dtype, device=x.device) / steps
+    # creates a tensor matching the inputs img dimensions filled with zeros, will accumulate the gradients collect at each interpolation point
+    total = torch.zeros_like(x)
+    for start in range(0, steps, chunk):
+        # process interpolation points, the view part reshapes the alpha values so the can brodcast across the img tensor
+        a = alphas[start:start + chunk].view(-1, 1, 1, 1)
+        # where the interpolation happens, calculates intermediate imgs between baseline and og img
+        path = (baseline + a * (x - baseline)).requires_grad_(True)
+        with torch.enable_grad():
+            score = (model(path) * region).sum()
+            # calculates gradient of score with respect to the input imgs, aka measures how much the selected output changes if individual input px vals changed
+            grads = torch.autograd.grad(score, path)[0]
+        total += grads.sum(dim=0, keepdim=True)
+    # this is the actual integrated gradients calculation, big scary formula might be in paper idk
+    return (x - baseline) * total / steps, logits, region
+
+# takes raw px attribution scores and converts them into a normalized heatmap
+def integrated_gradients(model: torch.nn.Module, x: torch.Tensor, region: torch.Tensor | None = None, steps: int = 16, chunk: int = 4, smooth: int = 7) -> tuple[torch.Tensor, torch.Tensor]:
+    attribution, logits, _ = ig_attribution(model, x, region, steps, chunk)
+    # relu bc we want to only visualize positive contributions
+    heat = F.relu(attribution.sum(dim=1, keepdim=True))
+    # smoothing makes the heatmap less noisy
+    if smooth > 1:
+        heat = F.avg_pool2d(heat, smooth, stride=1, padding=smooth // 2)
+    # remove the batch and channel dimensions and subtracts the smallest value from every px so the min is zero
+    heat = heat[0, 0] - heat.min()
+    peak = heat.max()
+    return (heat / peak if peak > 0 else torch.zeros_like(heat)), logits
