@@ -10,6 +10,7 @@ Confidence is the modeks confidence from the finding it reports with:
 '''
 from __future__ import annotations
 
+import contextlib
 import json
 import time
 from dataclasses import dataclass, field
@@ -21,10 +22,15 @@ import torch.nn.functional as F
 import torchvision.transforms.functional as TF
 from PIL import Image
 
-from explain import GradCAM
+from explain import DEFAULT_CAM_LAYER, GradCAM
 from datasets import IMAGENET_MEAN, IMAGENET_STD
 from model import ResNetUNet, load_checkpoint
 
+'''
+probability: the models own polyp probability at each pixel (what the mask is cut from and shows where it is unsure)
+gradcam: gradcam from cam_layer, see explain.py for more
+'''
+HEATMAP_METHODS = ("probability", "gradcam")
 # refuse any dummy large images
 MAX_PIXELS = 40000000
 
@@ -52,7 +58,10 @@ class Prediction:
 
 class Predictor:
     # * just means you need to provide all arguments after the * using their names i.e. version=""
-    def __init__(self, model: ResNetUNet, img_size: int, *, version: str, is_demo: bool = False, device: str | torch.device = "cpu", temperature: float = 1.0, min_area_frac: float = 0.001, threshold: float = 0.5, mean=IMAGENET_MEAN, std=IMAGENET_STD):
+    def __init__(self, model: ResNetUNet, img_size: int, *, version: str, is_demo: bool = False, device: str | torch.device = "cpu", temperature: float = 1.0, min_area_frac: float = 0.001, threshold: float = 0.5, mean=IMAGENET_MEAN, std=IMAGENET_STD, meta: dict | None = None, cam_layer: str = DEFAULT_CAM_LAYER, heatmap_method: str = "probability"):
+        if heatmap_method not in HEATMAP_METHODS:
+            raise ValueError(f"heatmap_method must be one of {HEATMAP_METHODS}")
+        self.heatmap_method = heatmap_method
         if temperature <= 0:
             raise ValueError("temperature must be positive")
         self.model = model.to(device).eval()
@@ -60,6 +69,8 @@ class Predictor:
         self.device = torch.device(device)
         self.temperature, self.min_area_frac, self.threshold = float(temperature), float(min_area_frac), float(threshold)
         self.mean, self.std = tuple(mean), tuple(std)
+        self.cam_layer = cam_layer
+        self.meta = meta or {}
 
     # classmethod just means the method belongs to this class, its just something you need to do, so when you see cls it means this class (Predictor)
     @classmethod
@@ -74,7 +85,7 @@ class Predictor:
         version = f"unet-{meta['encoder']}-{'+'.join(meta.get('train_on', ['unknown']))}-ep{meta.get('epoch', '?')}"
         norm = meta.get("normalization", {})
         # creates and returns our predictor 
-        return cls(model, meta["img_size"], version=version, device=device, temperature=temperature, mean=norm.get("mean", IMAGENET_MEAN), std=norm.get("std", IMAGENET_STD), **kw)
+        return cls(model, meta["img_size"], version=version, device=device, temperature=temperature, mean=norm.get("mean", IMAGENET_MEAN), std=norm.get("std", IMAGENET_STD), meta=meta, **kw)
 
     @classmethod
     # this will hopefully become useless quick, its just random weights and the output doesnt matter, im just using this to check the portal wiring before I train a model. If this is here later either I hate myself or I just forgot about it
@@ -98,8 +109,13 @@ class Predictor:
         w, h = image.size
         x = self._preprocess(image)
 
-        with GradCAM(self.model) as cam:
-            logits = cam.forward(x)
+        use_cam = with_heatmap and self.heatmap_method == "gradcam"
+        with (GradCAM(self.model, self.cam_layer) if use_cam else contextlib.nullcontext()) as cam:
+            if use_cam:
+                logits = cam.forward(x)
+            else:
+                with torch.no_grad():
+                    logits = self.model(x)
             # converts logits into probabilites 
             probs_small = torch.sigmoid(logits.detach() / self.temperature)
             # resizes predictions to the original image dimensions 
@@ -109,12 +125,18 @@ class Predictor:
 
             heat = None
             if detected and with_heatmap:
-                # makes the numerical heatmap
-                small = cam.heatmap(logits)
-                # resizes the heatmap to orignial image dimensionsm the [None, None] adds batch and channel dimensions so interpolation can process it
-                heat = F.interpolate(small[None, None], size=(h, w), mode="bilinear", align_corners=False)[0, 0]
+                if use_cam:
+                    # makes the numerical heatmap
+                    small = cam.heatmap(logits)
+                    # resizes the heatmap to orignial image dimensionsm the [None, None] adds batch and channel dimensions so interpolation can process it
+                    heat = F.interpolate(small[None, None], size=(h, w), mode="bilinear", align_corners=False)[0, 0]
+                else:
+                    heat = probs
                 # moves heatmap to cpu and converts into a numpy array
                 heat = heat.clamp(0, 1).cpu().numpy().astype(np.float32)
+                # a blank map says nothing so just dont show it
+                if heat.max() <= 0:
+                    heat = None
 
         details = {
             "max_prob": round(probs.max().item(), 4),
