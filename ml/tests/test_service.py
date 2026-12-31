@@ -31,7 +31,7 @@ def png_bytes(w=120, h=80, seed=0) -> bytes:
 def forced(bias):
     p = Predictor.untrained_demo(img_size=64)
     with torch.no_grad():
-        p.model.head.weight.zero_()
+        p.model.head.weight.fill_(0.01)
         p.model.head.bias.fill_(bias)
     return p
 
@@ -146,6 +146,25 @@ def test_refuses_to_start_without_a_key(clean_env):
 def test_refuses_to_start_without_a_model(clean_env):
     clean_env.setenv("INFERENCE_API_KEY", KEY)
     with pytest.raises(RuntimeError, match="MODEL_PATH"):
+        create_app_from_env()
+
+# tests that cam layer and heatmap can be configured through env variables and that the api starts and processes an img with those settings
+def test_cam_layer_can_be_set_from_env(clean_env):
+    clean_env.setenv("INFERENCE_ALLOW_NO_KEY", "true")
+    clean_env.setenv("ALLOW_UNTRAINED_DEMO", "true")
+    clean_env.setenv("CAM_LAYER", "stem")
+    clean_env.setenv("HEATMAP_METHOD", "gradcam")
+    c = TestClient(create_app_from_env())
+    assert c.get("/health").status_code == 200
+    # the stem layer and Grad-CAM both work end to end
+    assert post(c, png_bytes(), key=None).status_code == 200
+
+# tests that providing an unsupported heatmap method through env causes application startup to fail
+def test_bad_heatmap_method_from_env_stops_startup(clean_env):
+    clean_env.setenv("INFERENCE_ALLOW_NO_KEY", "true")
+    clean_env.setenv("ALLOW_UNTRAINED_DEMO", "true")
+    clean_env.setenv("HEATMAP_METHOD", "magic")
+    with pytest.raises(ValueError, match="heatmap_method"):
         create_app_from_env()
 
 # tests that the app can run in demo mode without a model or key

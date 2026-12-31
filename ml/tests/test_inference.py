@@ -10,7 +10,7 @@ from PIL import Image
 # lets us also look in the ml directory so it can find the files in there
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from explain import GradCAM
+from explain import GradCAM, ig_attribution, integrated_gradients
 from inference import Predictor, decide_finding, heatmap_to_rgba, mask_to_rgba
 from make_fake_data import make_dataset
 from model import ResNetUNet
@@ -34,13 +34,8 @@ def forced(bias: float, **kw) -> Predictor:
     p = Predictor.untrained_demo(img_size=64, **kw)
     # tells torch to not track gradients since we will manually change weights in testing
     with torch.no_grad():
-        '''
-        sets every weight in the models final output to 0 so the output doesnt depend on the image and purely bias
-        This lets us test diffferent scenarios since just having bias lets us easily try out different possibilites
-        For example, a negative bias produces very low polyp probabilites, zero bias would produce a probability of exactly 0.5
-        and a positive bias would produce high polyp probabilites 
-        '''
-        p.model.head.weight.zero_()
+        # small positive weights keep the heatmap meaningful, bias decides the finding
+        p.model.head.weight.fill_(0.01)
         # Sets every bias value in that output layer to the value in the arg
         p.model.head.bias.fill_(bias)
     return p
@@ -78,21 +73,47 @@ def test_gradcam_works_with_frozen_encoder():
         heat = cam.heatmap(cam.forward(torch.randn(1, 3, 64, 64)))
     assert heat.shape == (64, 64)
 
-# checks that different target regions produce different heatmaps
-def test_gradcam_follows_the_region_it_is_asked_to_explain():
+# tests that the gradcam applied to the final decoder layer produces the same heatmap regardless of selected region
+def test_gradcam_at_the_last_decoder_layer_is_just_the_models_output_map():
     torch.manual_seed(1)
     model = ResNetUNet("resnet18", pretrained=False).eval()
+    with torch.no_grad():
+        model.head.weight.fill_(0.01)
+        model.head.bias.fill_(0.3)
     x = torch.randn(1, 3, 64, 64)
-    # creates two diff masks
     left, right = torch.zeros(1, 1, 64, 64), torch.zeros(1, 1, 64, 64)
-    # fills the left half of left with 1s, and right half in right with 1s, ... means all dimensions before the last two are left unchanged
+    # left has left half of the image filled with 1s, right gets the right half
     left[..., :32], right[..., 32:] = 1, 1
-    with GradCAM(model) as cam:
+    with GradCAM(model) as cam: 
         logits = cam.forward(x)
-        h_left = cam.heatmap(logits, left)
-        h_right = cam.heatmap(logits, right)
-    # the left and right heatmaps shouldnt be approx identical 
-    assert not torch.allclose(h_left, h_right) 
+        h_left, h_right = cam.heatmap(logits, left), cam.heatmap(logits, right)
+    # the region you ask about makes no difference
+    assert torch.allclose(h_left, h_right, atol=1e-5)
+    expected = torch.relu(logits[0, 0] - model.head.bias[0])
+    # same 0 to 1 rescaling the heatmap gets
+    expected = (expected - expected.min()) / (expected.max() - expected.min())
+    # it is the output map, rescaled
+    assert torch.allclose(h_left, expected, atol=1e-4)
+
+# tests that integrated gradients attributions add up to the models score change and that selecting diff regions produces diff normalized heatmaps
+def test_integrated_gradients_follow_the_region_and_add_up():
+    torch.manual_seed(0)
+    model = ResNetUNet("resnet18", pretrained=False).eval()
+    x = torch.randn(1, 3, 32, 32)
+    everywhere = torch.ones(1, 1, 32, 32, dtype=torch.bool)
+    attr, logits, _ = ig_attribution(model, x, everywhere, steps=32)
+    with torch.no_grad():
+        change = (logits.sum() - model(torch.zeros_like(x)).sum()).item()
+    # completeness, attributions sum to the score change
+    assert attr.sum().item() == pytest.approx(change, rel=0.02, abs=1e-3)
+
+    left, right = torch.zeros(1, 1, 32, 32, dtype=torch.bool), torch.zeros(1, 1, 32, 32, dtype=torch.bool)
+    left[..., :16], right[..., 16:] = True, True
+    h_left, _ = integrated_gradients(model, x, left)
+    h_right, _ = integrated_gradients(model, x, right)
+    assert h_left.shape == (32, 32) and 0 <= h_left.min() and h_left.max() <= 1
+    # different question, different answer
+    assert abs(torch.corrcoef(torch.stack([h_left.flatten(), h_right.flatten()]))[0, 1].item()) < 0.99
 
     # i hate testing i hate testing i hate testing i hate testing i hate testing
 
