@@ -40,7 +40,7 @@ def stats_at(conf: np.ndarray, correct: np.ndarray, tau: float) -> dict:
     # identify flagged predictions (confidence < threshold)
     flagged = conf < tau
     # numpy shorthand for flipping bools
-    error = -correct
+    error = ~correct
     n, n_err, n_flag = len(conf), int(error.sum()), int(flagged.sum())
     caught = int((flagged * error).sum())
     unflagged = n - n_flag
@@ -80,7 +80,7 @@ To be specfic, its measuring whether incorrect predictions tend to have lower co
 '''
 def auroc_low_confidence_means_error(conf: np.ndarray, correct: np.ndarray) -> float:
     # seperates incorrect and correct predictions
-    err, ok = conf[-correct], conf[correct]
+    err, ok = conf[~correct], conf[correct]
     if len(err) == 0 or len(ok) == 0:
         return float("nan")
     # sorts all conf scores by grouping both groups into one array then using merge sort, merge since its table to values retain relative order (W data structures class retention)
