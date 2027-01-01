@@ -23,6 +23,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     # im not going over all of these but the first is the cl option, nargs="+" lets you supply multiple args
     p.add_argument("--train-on", nargs="+", default=["kvasir-seg"], help="dataset folder names under --data-root")
+    p.add_argument("--negatives", nargs="*", default=[], help="polyp-free folder names under --data-root; their train split is added to training")
     p.add_argument("--data-root", default=str(ML_DIR / "data"))
     p.add_argument("--out-root", default=str(ML_DIR / "weights"))
     p.add_argument("--splits-dir", default=str(ML_DIR / "results" / "splits"))
@@ -116,6 +117,12 @@ def main(argv=None) -> dict:
     # records exactly what images are in each split for every dataset used
     for name in args.train_on:
         write_split_files(args.data_root, name, args.splits_dir, args.seed)
+    for name in args.negatives:
+        splits_dir = Path(args.splits_dir)
+        splits_dir.mkdir(parents=True, exist_ok=True)
+        for split in ("train", "val", "test"):
+            ds = PolypDataset(args.data_root, name, split, args.img_size, False, args.seed, negatives=True)
+            (splits_dir / f"{name}_{split}.txt").write_text("\n".join(img.name for img, _ in ds.pairs) + "\n")
 
     # helper function that makes seperate PolypDataset for every dataset we're training on
     def build(split: str, augment: bool):
@@ -123,6 +130,10 @@ def main(argv=None) -> dict:
 
     # builds the training and val datasets
     train_ds, val_ds = build("train", True), build("val", False)
+    # polyp free imgs go into training only so val Dice (used to pick best.pt) stays comparable
+    if args.negatives:
+        neg = [PolypDataset(args.data_root, n, "train", args.img_size, True, args.seed, args.limit, negatives=True) for n in args.negatives]
+        train_ds = ConcatDataset([train_ds, *neg])
     pin = device.type == "cuda"
     train_loader = DataLoader(train_ds, args.batch_size, shuffle=True, num_workers=args.workers, pin_memory=pin, drop_last=len(train_ds) > args.batch_size)
     val_loader = DataLoader(val_ds, args.batch_size, shuffle=False, num_workers=args.workers, pin_memory=pin)
@@ -135,7 +146,7 @@ def main(argv=None) -> dict:
 
     print(f"Run: {run_name} | device: {device} | train {len(train_ds)} / val {len(val_ds)} images | " f"{count_parameters(model) / 1e6:.1f}M parameters")
 
-    meta_base = {"encoder": args.encoder, "img_size": args.img_size, "train_on": list(args.train_on), "seed": args.seed, "pretrained": not args.no_pretrained, "normalization": {"mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]}}
+    meta_base = {"encoder": args.encoder, "img_size": args.img_size, "train_on": list(args.train_on), "negatives": list(args.negatives), "seed": args.seed, "pretrained": not args.no_pretrained, "normalization": {"mean": [0.485, 0.456, 0.406], "std": [0.229, 0.224, 0.225]}}
 
     log_path = run_dir / "train_log.csv"
     best_dice, best_epoch = -1.0, 0
