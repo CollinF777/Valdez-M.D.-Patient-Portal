@@ -119,7 +119,7 @@ def ece_binned(probs: torch.Tensor, targets: torch.Tensor, n_bins: int = N_BINS)
     # total number of predictions across all bins
     n = count.sum().clamp(min=1)
     # calculates ece calculation which im not even going to try to write in a comment, it might be in the paper tho
-    ece = ((sum_y - sum_p).abs().sum() / n)
+    ece = ((sum_y - sum_p).abs().sum() / n).item()
     # tensor that keeps track of which bins are empty so we dont ever divide by 0
     nonzero = count > 0
     # bottom one is stats for the non empty bins which are the number of pixels in that bin, avg predicted prob, and actual fraction of pos pixels in that bin 
